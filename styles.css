@@ -576,3 +576,25 @@ button.delete {
 .pick img { width: 100%; aspect-ratio: 488 / 680; border-radius: 8px; background: var(--bg); display: block; }
 .pick-name { font-size: .8rem; font-weight: 650; line-height: 1.25; }
 .pick-ci { font-size: .72rem; color: var(--muted); font-weight: 700; letter-spacing: .06em; }
+
+/* deck sort, at the start of the tab row */
+.deck-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 0 10px 16px;
+}
+.deck-row .deck-tabs { padding: 0 16px 0 0; margin: 0; flex: 1; min-width: 0; }
+.deck-sort {
+  flex: 0 0 auto;
+  background: transparent;
+  color: rgba(255,255,255,.85);
+  border: 1px solid rgba(255,255,255,.35);
+  border-radius: 999px;
+  padding: 6px 8px;
+  font-size: .82rem;
+  cursor: pointer;
+}
+.deck-sort option { color: #16202e; }

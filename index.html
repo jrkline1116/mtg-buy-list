@@ -25,7 +25,16 @@
     </div>
   </div>
 
-  <nav id="deck-tabs" class="deck-tabs" aria-label="Decks"></nav>
+  <div class="deck-row">
+    <select id="deck-sort" class="deck-sort" aria-label="Sort decks" title="Sort decks">
+      <option value="name">⇅ A–Z</option>
+      <option value="commander">⇅ Commander</option>
+      <option value="count">⇅ Most cards</option>
+      <option value="cost">⇅ Most $</option>
+      <option value="added">⇅ Oldest first</option>
+    </select>
+    <nav id="deck-tabs" class="deck-tabs" aria-label="Decks"></nav>
+  </div>
 </header>
 
 <main>

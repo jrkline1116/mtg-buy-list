@@ -193,9 +193,34 @@ function render() {
   renderCommander();
 }
 
+let deckSort = (() => { try { return localStorage.getItem('deckSort') || 'name'; } catch { return 'name'; } })();
+
+/** Decks in the order chosen in the "Sort decks" menu. Ties fall back to A–Z. */
+function sortedDecks() {
+  const byName = (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
+  const cmdrName = (d) => (commanders[d.name] && commanders[d.name].name) || d.commander || d.name;
+  const deckCards = (d) => cards.filter((c) => c.deck === d.name);
+  const toSpend = (d) => deckCards(d)
+    .filter((c) => (c.status || 'Want') === 'Want')
+    .reduce((t, c) => t + (Number(c.price) || 0), 0);
+  const list = decks.slice();
+  switch (deckSort) {
+    case 'commander':
+      return list.sort((a, b) => cmdrName(a).localeCompare(cmdrName(b), undefined, { sensitivity: 'base' }) || byName(a, b));
+    case 'count':
+      return list.sort((a, b) => deckCards(b).length - deckCards(a).length || byName(a, b));
+    case 'cost':
+      return list.sort((a, b) => toSpend(b) - toSpend(a) || byName(a, b));
+    case 'added':
+      return list;   // already in sort_order from the database
+    default:
+      return list.sort(byName);
+  }
+}
+
 function renderTabs() {
   el.tabs.innerHTML = '';
-  decks.forEach((deck) => {
+  sortedDecks().forEach((deck) => {
     const n = cards.filter((c) => c.deck === deck.name).length;
     const b = document.createElement('button');
     b.className = 'deck-tab';
@@ -670,7 +695,9 @@ async function loadPickerResults(text) {
     picker.status.textContent = found.length
       ? (found.length === 1 ? 'One match.' : `${found.length} matches — tap the one you play.`)
       : 'No commanders matched. Try a different part of the name.';
-    found.slice(0, 30).forEach((card) => {
+    found.slice(0, 30)
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
+      .forEach((card) => {
       const face = faceOf(card);
       const img = face.image_uris ? face.image_uris.normal || face.image_uris.small : '';
       const btn = document.createElement('button');
@@ -807,6 +834,16 @@ function wire() {
   el.whoami.innerHTML = PEOPLE
     .map((p) => `<option ${p === me ? 'selected' : ''}>${escapeHtml(p)}</option>`).join('');
   el.whoami.onchange = () => { me = el.whoami.value; localStorage.setItem('me', me); };
+
+  const sortSel = document.getElementById('deck-sort');
+  sortSel.value = deckSort;
+  sortSel.onchange = () => {
+    deckSort = sortSel.value;
+    try { localStorage.setItem('deckSort', deckSort); } catch { /* storage off */ }
+    renderTabs();
+    const current = el.tabs.querySelector('[aria-current="true"]');
+    if (current) current.scrollIntoView({ block: 'nearest', inline: 'center' });
+  };
 
   el.filterWho.innerHTML =
     `<option value="">Anyone</option>` +
