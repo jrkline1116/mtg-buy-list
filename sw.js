@@ -4,20 +4,22 @@
  * you don't end up looking at a stale list or an old price.
  */
 
-const SHELL = 'buylist-shell-v6';
+// On every release, bump this number AND the ?v= numbers here and in index.html,
+// so browsers never mix a new page with old code.
+const SHELL = 'buylist-shell-v7';
 const FILES = [
   './',
   './index.html',
-  './styles.css',
-  './app.js',
-  './config.js',
+  './styles.css?v=7',
+  './app.js?v=7',
+  './config.js?v=7',
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png'
 ];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
@@ -39,7 +41,7 @@ self.addEventListener('fetch', (e) => {
   if (url.pathname.endsWith('seed.json')) return;
 
   e.respondWith(
-    fetch(e.request)
+    fetch(e.request, { cache: 'no-cache' })
       .then((res) => {
         const copy = res.clone();
         caches.open(SHELL).then((c) => c.put(e.request, copy)).catch(() => {});
