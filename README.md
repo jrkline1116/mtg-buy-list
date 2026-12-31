@@ -88,10 +88,12 @@ chrome.
 |---|---|
 | **Add a card** | Start typing — suggestions come from Scryfall, so you can't misspell one into oblivion. Enter adds the highlighted name. |
 | **See the card** | Tap the picture for full size, rules text and a notes field. |
-| **Who wants it / priority / status** | The dropdowns on each card. They save as you change them. |
+| **Who / status / group** | The dropdowns on each card. They save as you change them. |
+| **Select and group** | Tick cards in any deck. The bar at the bottom totals them and can group, archive or remove them all. Tap a group above the cards to see it across every deck. |
+| **Archive** | Hides a card but keeps it. Choose Archived in the status filter to see or restore it. Remove deletes for good. |
 | **Totals** | Bottom right of the toolbar: how many cards are still marked Want on this deck, and what they'd cost. |
 | **Refresh prices** | ⋯ menu. Re-checks every card against Scryfall in batches. |
-| **Decks** | ⋯ menu to add, rename or delete. Renaming moves its cards with it. |
+| **Decks** | **+** beside the tabs adds a commander; **×** beside the current tab removes that deck and its list. Rename is in the ⋯ menu. |
 
 ### Finding cards by what they do
 

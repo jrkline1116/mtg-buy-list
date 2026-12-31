@@ -9,7 +9,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="styles.css?v=7">
+<link rel="stylesheet" href="styles.css?v=8">
 </head>
 <body>
 
@@ -33,6 +33,7 @@
       <option value="cost">⇅ Most $</option>
       <option value="added">⇅ Oldest first</option>
     </select>
+    <button id="deck-add" class="deck-add" title="Add a commander deck" aria-label="Add a commander deck">+</button>
     <nav id="deck-tabs" class="deck-tabs" aria-label="Decks"></nav>
   </div>
 </header>
@@ -61,6 +62,8 @@
     <div id="finder-results" class="finder-results"></div>
   </section>
 
+  <div id="group-row" class="group-row" aria-label="Groups"></div>
+
   <section class="toolbar">
     <div class="filters">
       <select id="filter-status" aria-label="Filter by status">
@@ -69,6 +72,7 @@
         <option value="Ordered">Ordered</option>
         <option value="Owned">Owned</option>
         <option value="Passed">Passed</option>
+        <option value="Archived">Archived</option>
       </select>
       <select id="filter-who" aria-label="Filter by person"></select>
       <select id="sort-by" aria-label="Sort">
@@ -76,7 +80,6 @@
         <option value="name">Name A–Z</option>
         <option value="price-desc">Price high–low</option>
         <option value="price-asc">Price low–high</option>
-        <option value="priority">Priority</option>
       </select>
     </div>
     <div class="totals" id="totals"></div>
@@ -85,10 +88,22 @@
   <div id="status-line" class="status-line" role="status" aria-live="polite"></div>
   <div id="cards" class="cards"></div>
   <div id="empty" class="empty" hidden>
-    <p>Nothing here yet.</p>
-    <p class="muted">Type a card name above to start the list for this deck.</p>
+    <p>Nothing to show here.</p>
+    <p class="muted" id="empty-hint"></p>
   </div>
 </main>
+
+<!-- appears while cards are ticked -->
+<div id="select-bar" class="select-bar" role="region" aria-label="Selected cards" hidden>
+  <div class="select-sum"><span id="select-count"></span> <strong id="select-total"></strong> <small id="select-note"></small></div>
+  <div class="select-actions">
+    <select id="select-group" aria-label="Put selected cards in a group"></select>
+    <button type="button" id="select-archive">Archive</button>
+    <button type="button" id="select-remove" class="danger">Remove</button>
+    <button type="button" id="select-all" title="Select every card shown">All</button>
+    <button type="button" id="select-clear">Clear</button>
+  </div>
+</div>
 
 <!-- card detail -->
 <dialog id="detail">
@@ -114,7 +129,7 @@
 <dialog id="menu">
   <div class="menu-inner">
     <h2>Menu</h2>
-    <button data-action="new-deck">New deck…</button>
+    <button data-action="new-deck">New deck (type any name)…</button>
     <button data-action="rename-deck">Rename this deck…</button>
     <button data-action="refresh-prices">Refresh prices</button>
     <button data-action="import-seed">Import list from the spreadsheet</button>
@@ -130,7 +145,7 @@
   </div>
 </dialog>
 
-<script src="config.js?v=7"></script>
-<script type="module" src="app.js?v=7"></script>
+<script src="config.js?v=8"></script>
+<script type="module" src="app.js?v=8"></script>
 </body>
 </html>

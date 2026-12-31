@@ -10,7 +10,10 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 
 const CFG = window.CONFIG || {};
 const PEOPLE = CFG.PEOPLE || ['Me', 'Friend'];
-const PRIORITIES = ['High', 'Medium', 'Low'];
+const DEFAULT_GROUP = 'Purchase next';
+const NEW_GROUP = '__new__';
+// Groups are stored in the cards.priority column, which used to hold these.
+const OLD_PRIORITIES = ['High', 'Medium', 'Low'];
 const STATUSES = ['Want', 'Ordered', 'Owned', 'Passed'];
 
 const $ = (sel) => document.querySelector(sel);
@@ -66,6 +69,37 @@ function escapeHtml(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({
     '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
   }[c]));
+}
+
+// ------------------------------------------------- archive and groups
+
+/** Archiving keeps the old status ("Archived:Owned") so it can be restored. */
+const isArchived = (c) => /^Archived/.test(c.status || '');
+const statusOf = (c) => (c.status || 'Want').replace(/^Archived:?/, '') || 'Want';
+const isToBuy = (c) => !isArchived(c) && statusOf(c) === 'Want';
+const groupOf = (c) => (c.priority && !OLD_PRIORITIES.includes(c.priority) ? c.priority : '');
+const sumPrice = (list) => list.reduce((t, c) => t + (Number(c.price) || 0), 0);
+const plural = (n) => `${n} card${n === 1 ? '' : 's'}`;
+
+let activeGroup = null;          // when set, show this group across every deck
+const selected = new Set();      // ids of ticked cards, kept across decks
+
+function groupNames() {
+  const used = new Set(cards.filter((c) => !isArchived(c)).map(groupOf).filter(Boolean));
+  used.delete(DEFAULT_GROUP);
+  return [DEFAULT_GROUP, ...[...used].sort((a, b) => a.localeCompare(b))];
+}
+
+/** Turns a group menu's value into a name; asks when "New group…" was chosen. */
+function resolveGroup(value) {
+  if (value !== NEW_GROUP) return value || null;
+  const name = (prompt('Name for the new group:') || '').trim();
+  if (!name) return undefined;
+  if (OLD_PRIORITIES.some((p) => p.toLowerCase() === name.toLowerCase())) {
+    say(`"${name}" can't be a group name. Try something like "${name} priority".`, true);
+    return undefined;
+  }
+  return groupNames().find((g) => g.toLowerCase() === name.toLowerCase()) || name;
 }
 
 // --------------------------------------------------------------- scryfall
@@ -173,6 +207,8 @@ async function loadAll() {
 
   decks = d || [];
   cards = c || [];
+  const ids = new Set(cards.map((x) => x.id));
+  selected.forEach((id) => { if (!ids.has(id)) selected.delete(id); });
 
   if (!decks.length) {
     el.tabs.innerHTML = '';
@@ -199,10 +235,8 @@ let deckSort = (() => { try { return localStorage.getItem('deckSort') || 'name';
 function sortedDecks() {
   const byName = (a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' });
   const cmdrName = (d) => (commanders[d.name] && commanders[d.name].name) || d.commander || d.name;
-  const deckCards = (d) => cards.filter((c) => c.deck === d.name);
-  const toSpend = (d) => deckCards(d)
-    .filter((c) => (c.status || 'Want') === 'Want')
-    .reduce((t, c) => t + (Number(c.price) || 0), 0);
+  const deckCards = (d) => cards.filter((c) => c.deck === d.name && !isArchived(c));
+  const toSpend = (d) => sumPrice(deckCards(d).filter(isToBuy));
   const list = decks.slice();
   switch (deckSort) {
     case 'commander':
@@ -221,38 +255,47 @@ function sortedDecks() {
 function renderTabs() {
   el.tabs.innerHTML = '';
   sortedDecks().forEach((deck) => {
-    const n = cards.filter((c) => c.deck === deck.name).length;
+    const n = cards.filter((c) => c.deck === deck.name && !isArchived(c)).length;
+    const current = !activeGroup && deck.name === activeDeck;
     const b = document.createElement('button');
     b.className = 'deck-tab';
-    b.setAttribute('aria-current', String(deck.name === activeDeck));
+    b.setAttribute('aria-current', String(current));
     b.innerHTML = `${escapeHtml(deck.name)}${n ? ` <span class="count">${n}</span>` : ''}`;
     b.onclick = () => {
       if (activeDeck !== deck.name) { el.finder.hidden = true; say(''); }
       activeDeck = deck.name;
+      activeGroup = null;
       localStorage.setItem('deck', activeDeck);
       render();
     };
     el.tabs.appendChild(b);
+    if (current) {
+      const x = document.createElement('button');
+      x.className = 'deck-remove';
+      x.textContent = '×';
+      x.title = `Remove the ${deck.name} deck`;
+      x.setAttribute('aria-label', x.title);
+      x.onclick = deleteDeck;
+      el.tabs.appendChild(x);
+    }
   });
 }
 
 function visibleCards() {
-  let list = cards.filter((c) => c.deck === activeDeck);
+  let list = cards.filter((c) => (activeGroup ? groupOf(c) === activeGroup : c.deck === activeDeck));
 
   const fs = el.filterStatus.value;
   const fw = el.filterWho.value;
-  if (fs) list = list.filter((c) => (c.status || 'Want') === fs);
+  if (fs === 'Archived') list = list.filter(isArchived);
+  else list = list.filter((c) => !isArchived(c) && (!fs || statusOf(c) === fs));
   if (fw) list = list.filter((c) => c.who === fw);
 
   const sort = el.sortBy.value;
-  const byPriority = { High: 0, Medium: 1, Low: 2, '': 3, null: 3 };
   list.sort((a, b) => {
     switch (sort) {
       case 'name': return a.name.localeCompare(b.name);
       case 'price-desc': return (b.price || 0) - (a.price || 0);
       case 'price-asc': return (a.price || 0) - (b.price || 0);
-      case 'priority':
-        return (byPriority[a.priority] ?? 3) - (byPriority[b.priority] ?? 3);
       default:
         return new Date(b.created_at) - new Date(a.created_at);
     }
@@ -267,16 +310,81 @@ function renderCards() {
 
   list.forEach((c) => el.cards.appendChild(cardNode(c)));
 
-  const deckCards = cards.filter((x) => x.deck === activeDeck);
-  const open = deckCards.filter((x) => (x.status || 'Want') === 'Want');
-  const sum = open.reduce((t, x) => t + (Number(x.price) || 0), 0);
+  document.getElementById('empty-hint').textContent =
+    el.filterStatus.value || el.filterWho.value ? 'Nothing matches the filters above.'
+      : activeGroup ? 'Tick some cards in a deck, then choose this group.'
+        : 'Type a card name above to start the list for this deck.';
+
+  const scope = cards.filter((x) => (activeGroup ? groupOf(x) === activeGroup : x.deck === activeDeck));
+  const open = scope.filter(isToBuy);
   el.totals.innerHTML =
-    `${open.length} still to buy · <strong>${money(sum)}</strong>`;
+    `${open.length} still to buy · <strong>${money(sumPrice(open))}</strong>`;
+
+  document.body.classList.toggle('group-view', !!activeGroup);
+  renderGroups();
+  renderSelection();
+}
+
+/** One chip per group, with its count and total across every deck. */
+function renderGroups() {
+  const row = document.getElementById('group-row');
+  row.innerHTML = '';
+  groupNames().forEach((g) => {
+    const list = cards.filter((c) => !isArchived(c) && groupOf(c) === g);
+    if (!list.length && g !== activeGroup) return;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'group-chip';
+    b.setAttribute('aria-pressed', String(g === activeGroup));
+    b.innerHTML = `${escapeHtml(g)} <span>${list.length} · ${money(sumPrice(list))}</span>`;
+    b.onclick = () => {
+      activeGroup = activeGroup === g ? null : g;
+      el.finder.hidden = true;
+      say('');
+      render();
+    };
+    row.appendChild(b);
+  });
+}
+
+function groupOptions(current, blank) {
+  return `<option value="">${blank}</option>` +
+    groupNames().map((g) => `<option value="${escapeHtml(g)}" ${g === current ? 'selected' : ''}>${escapeHtml(g)}</option>`).join('') +
+    `<option value="${NEW_GROUP}">New group…</option>`;
+}
+
+/** The bar at the bottom: running total of everything ticked, in any deck. */
+function renderSelection() {
+  const list = cards.filter((c) => selected.has(c.id));
+  const bar = document.getElementById('select-bar');
+  bar.hidden = !list.length;
+  document.body.classList.toggle('selecting', !!list.length);
+  if (!list.length) return;
+  const nDecks = new Set(list.map((c) => c.deck)).size;
+  const unpriced = list.filter((c) => c.price === null || c.price === undefined).length;
+  document.getElementById('select-count').textContent =
+    `${plural(list.length)}${nDecks > 1 ? ` from ${nDecks} decks` : ''} ·`;
+  document.getElementById('select-total').textContent = money(sumPrice(list));
+  document.getElementById('select-note').textContent = unpriced ? `(${unpriced} with no price)` : '';
+  document.getElementById('select-group').innerHTML =
+    '<option value="" disabled selected>Group…</option>' +
+    groupNames().map((g) => `<option value="${escapeHtml(g)}">${escapeHtml(g)}</option>`).join('') +
+    `<option value="${NEW_GROUP}">New group…</option><option value="__none__">Take out of group</option>`;
+  document.getElementById('select-archive').textContent = list.every(isArchived) ? 'Restore' : 'Archive';
 }
 
 function cardNode(c) {
   const node = document.createElement('article');
-  node.className = 'card';
+  node.className = 'card' + (selected.has(c.id) ? ' selected' : '');
+
+  const tick = document.createElement('label');
+  tick.className = 'tick';
+  tick.innerHTML = `<input type="checkbox" ${selected.has(c.id) ? 'checked' : ''} aria-label="Select ${escapeHtml(c.name)}">`;
+  tick.firstChild.onchange = (e) => {
+    if (e.target.checked) selected.add(c.id); else selected.delete(c.id);
+    node.classList.toggle('selected', e.target.checked);
+    renderSelection();
+  };
 
   const art = document.createElement('button');
   art.className = 'art';
@@ -290,12 +398,14 @@ function cardNode(c) {
   const body = document.createElement('div');
   body.className = 'body';
 
-  const status = c.status || 'Want';
+  const status = statusOf(c);
+  const archived = isArchived(c);
   body.innerHTML = `
     <p class="name">${escapeHtml(c.name)}</p>
+    ${activeGroup ? `<p class="deck-name">${escapeHtml(c.deck)}</p>` : ''}
     <div class="meta">
       <span class="price">${money(c.price)}</span>
-      <span class="badge ${escapeHtml(status)}">${escapeHtml(status)}</span>
+      <span class="badge ${escapeHtml(status)}">${archived ? 'Archived' : escapeHtml(status)}</span>
     </div>
     <div class="row2">
       <select class="sel-who" aria-label="Who wants it">
@@ -303,20 +413,27 @@ function cardNode(c) {
         ${PEOPLE.map((p) => `<option ${c.who === p ? 'selected' : ''}>${escapeHtml(p)}</option>`).join('')}
         <option ${c.who === 'Both' ? 'selected' : ''}>Both</option>
       </select>
-      <select class="sel-priority" aria-label="Priority">
-        <option value="">Priority</option>
-        ${PRIORITIES.map((p) => `<option ${c.priority === p ? 'selected' : ''}>${p}</option>`).join('')}
+      <select class="sel-status" aria-label="Status" ${archived ? 'disabled' : ''}>
+        ${STATUSES.map((s) => `<option ${status === s ? 'selected' : ''}>${s}</option>`).join('')}
       </select>
     </div>
-    <select class="sel-status" aria-label="Status">
-      ${STATUSES.map((s) => `<option ${status === s ? 'selected' : ''}>${s}</option>`).join('')}
-    </select>
+    <select class="sel-group" aria-label="Group">${groupOptions(groupOf(c), 'No group')}</select>
+    <div class="row2">
+      <button type="button" class="btn-archive">${archived ? 'Restore' : 'Archive'}</button>
+      <button type="button" class="btn-remove">Remove</button>
+    </div>
   `;
 
   body.querySelector('.sel-who').onchange = (e) => patch(c.id, { who: e.target.value || null });
-  body.querySelector('.sel-priority').onchange = (e) => patch(c.id, { priority: e.target.value || null });
+  body.querySelector('.sel-group').onchange = (e) => {
+    const g = resolveGroup(e.target.value);
+    if (g === undefined) renderCards(); else patch(c.id, { priority: g });
+  };
+  body.querySelector('.btn-archive').onclick = () => setArchived([c], !archived);
+  body.querySelector('.btn-remove').onclick = () => removeCards([c]);
   body.querySelector('.sel-status').onchange = (e) => patch(c.id, { status: e.target.value });
 
+  body.append(tick);
   node.append(art, body);
   return node;
 }
@@ -341,9 +458,7 @@ function openDetail(c, preview = false) {
   ta.onchange = () => patch(c.id, { notes: ta.value });
 
   box.querySelector('.delete').onclick = async () => {
-    if (!confirm(`Remove ${c.name} from ${c.deck}?`)) return;
-    el.detail.close();
-    await remove(c.id);
+    if (await removeCards([c])) el.detail.close();
   };
 
   el.detail.showModal();
@@ -359,11 +474,46 @@ async function patch(id, fields) {
   if (error) { say(error.message, true); await loadAll(); }
 }
 
-async function remove(id) {
-  cards = cards.filter((c) => c.id !== id);
-  render();
-  const { error } = await db.from('cards').delete().eq('id', id);
+/** Same change to many cards at once. Returns true when it saved. */
+async function patchMany(list, fields) {
+  const ids = list.map((c) => c.id);
+  cards.forEach((c) => { if (ids.includes(c.id)) Object.assign(c, fields); });
+  const { error } = await db.from('cards').update(fields).in('id', ids);
   if (error) { say(error.message, true); await loadAll(); }
+  return !error;
+}
+
+async function setArchived(list, archive) {
+  // Cards keep their own status underneath, so save one batch per status.
+  const change = list.filter((c) => isArchived(c) !== archive);
+  const byStatus = {};
+  change.forEach((c) => { (byStatus[statusOf(c)] ||= []).push(c); });
+  let ok = true;
+  for (const [status, batch] of Object.entries(byStatus)) {
+    ok = (await patchMany(batch, { status: archive ? `Archived:${status}` : status })) && ok;
+  }
+  list.forEach((c) => selected.delete(c.id));
+  render();
+  if (ok) {
+    const what = change.length === 1 ? change[0].name : plural(change.length);
+    say(archive
+      ? `Archived ${what}. To see or restore archived cards, choose Archived in the status filter.`
+      : `Restored ${what}.`);
+  }
+}
+
+/** Deletes for good, after asking. Returns true if they were removed. */
+async function removeCards(list) {
+  const what = list.length === 1 ? `${list[0].name} from ${list[0].deck}` : plural(list.length);
+  if (!confirm(`Remove ${what} for good? This can't be undone. (Archive hides a card but keeps it.)`)) return false;
+  const ids = list.map((c) => c.id);
+  const { error } = await db.from('cards').delete().in('id', ids);
+  if (error) { say(error.message, true); await loadAll(); return false; }
+  cards = cards.filter((c) => !ids.includes(c.id));
+  ids.forEach((id) => selected.delete(id));
+  render();
+  say(`Removed ${what}.`);
+  return true;
 }
 
 async function addCard(name) {
@@ -468,7 +618,6 @@ async function importSeed() {
       const extra = {
         deck: item.deck,
         who: item.who || null,
-        priority: item.priority || null,
         status: item.status || 'Want',
         notes: item.notes || null
       };
@@ -551,9 +700,17 @@ async function renameDeck() {
 async function deleteDeck() {
   if (!activeDeck) return;
   const n = cards.filter((c) => c.deck === activeDeck).length;
-  if (!confirm(`Delete "${activeDeck}" and its ${n} card${n === 1 ? '' : 's'}? This cannot be undone.`)) return;
-  await db.from('cards').delete().eq('deck', activeDeck);
-  await db.from('decks').delete().eq('name', activeDeck);
+  const deck = activeDeck;
+  if (!confirm(n
+    ? `Remove the ${deck} deck AND the ${plural(n)} on its list (including archived)? This can't be undone.`
+    : `Remove the ${deck} deck? Its list is empty.`)) return;
+  const res = await db.from('cards').delete().eq('deck', deck);
+  if (res.error) { say(res.error.message, true); return; }
+  const { error } = await db.from('decks').delete().eq('name', deck);
+  if (error) { say(error.message, true); await loadAll(); return; }
+  delete commanders[deck];
+  try { localStorage.removeItem('cmdr:' + deck); } catch { /* storage off */ }
+  say(`Removed the ${deck} deck.`);
   activeDeck = null;
   localStorage.removeItem('deck');
   await loadAll();
@@ -691,7 +848,7 @@ async function loadPickerResults(text) {
   picker.status.textContent = 'Searching…';
   try {
     const found = await scrySearch(q);
-    const current = commanders[activeDeck] && commanders[activeDeck].name;
+    const current = !picker.adding && commanders[activeDeck] && commanders[activeDeck].name;
     picker.status.textContent = found.length
       ? (found.length === 1 ? 'One match.' : `${found.length} matches — tap the one you play.`)
       : 'No commanders matched. Try a different part of the name.';
@@ -707,7 +864,7 @@ async function loadPickerResults(text) {
         <img loading="lazy" alt="" src="${escapeHtml(img)}">
         <span class="pick-name">${escapeHtml(card.name)}</span>
         <span class="pick-ci">${ciString(card)}${card.name === current ? ' · current' : ''}</span>`;
-      btn.onclick = () => chooseCommander(card);
+      btn.onclick = () => (picker.adding ? addDeckFor(card) : chooseCommander(card));
       picker.results.appendChild(btn);
     });
   } catch (err) {
@@ -715,7 +872,38 @@ async function loadPickerResults(text) {
   }
 }
 
+/** The + button: search for a commander, tap it, and its deck tab is created. */
+function openAddDeck() {
+  picker.adding = true;
+  picker.title.textContent = 'Add a commander deck';
+  picker.search.value = '';
+  picker.results.innerHTML = '';
+  picker.status.textContent = 'Type part of a commander\'s name, then tap the card.';
+  picker.dlg.showModal();
+  picker.search.focus();
+}
+
+async function addDeckFor(card) {
+  picker.dlg.close();
+  const full = card.name.split(' // ')[0];
+  const taken = (n) => decks.some((d) => d.name.toLowerCase() === n.toLowerCase());
+  const short = full.split(',')[0];
+  const name = taken(short) ? full : short;
+  if (taken(name)) { say(`You already have a deck called ${name}.`, true); return; }
+  const order = Math.max(-1, ...decks.map((d) => d.sort_order || 0)) + 1;
+  const { error } = await db.from('decks').insert({ name, sort_order: order, commander: card.name });
+  if (error) { say(error.message, true); return; }
+  commanders[name] = { name: card.name, ci: ciString(card), guessed: false };
+  activeDeck = name;
+  activeGroup = null;
+  el.finder.hidden = true;
+  localStorage.setItem('deck', name);
+  await loadAll();
+  say(`Added the ${name} deck.`);
+}
+
 async function setCommander() {
+  picker.adding = false;
   const deck = activeDeck;
   picker.title.textContent = `Commander for ${deck}`;
   picker.search.value = '';
@@ -789,7 +977,7 @@ async function findCards(text) {
       ? `${cmdr ? `In ${cmdr.name}'s colors (${cmdr.ci}), ` : ''}Commander-legal, most-played first.`
       : `Nothing matched${cmdr ? ` in ${cmdr.name}'s colors (${cmdr.ci})` : ''}. Try fewer or different words.`;
 
-    const onList = new Set(cards.filter((c) => c.deck === activeDeck)
+    const onList = new Set(cards.filter((c) => c.deck === activeDeck && !isArchived(c))
       .map((c) => c.name.split(' // ')[0].toLowerCase()));
 
     el.finderResults.innerHTML = '';
@@ -834,6 +1022,27 @@ function wire() {
   el.whoami.innerHTML = PEOPLE
     .map((p) => `<option ${p === me ? 'selected' : ''}>${escapeHtml(p)}</option>`).join('');
   el.whoami.onchange = () => { me = el.whoami.value; localStorage.setItem('me', me); };
+
+  document.getElementById('deck-add').onclick = openAddDeck;
+
+  const picked = () => cards.filter((c) => selected.has(c.id));
+  document.getElementById('select-group').onchange = async (e) => {
+    const g = e.target.value === '__none__' ? null : resolveGroup(e.target.value);
+    if (g === undefined) { renderSelection(); return; }
+    const list = picked();
+    if (await patchMany(list, { priority: g })) {
+      selected.clear();
+      render();
+      say(g ? `Put ${plural(list.length)} in ${g} · ${money(sumPrice(list))}.` : `Took ${plural(list.length)} out of their group.`);
+    }
+  };
+  document.getElementById('select-archive').onclick = () => {
+    const list = picked();
+    setArchived(list, !list.every(isArchived));
+  };
+  document.getElementById('select-remove').onclick = () => removeCards(picked());
+  document.getElementById('select-all').onclick = () => { visibleCards().forEach((c) => selected.add(c.id)); renderCards(); };
+  document.getElementById('select-clear').onclick = () => { selected.clear(); renderCards(); };
 
   const sortSel = document.getElementById('deck-sort');
   sortSel.value = deckSort;

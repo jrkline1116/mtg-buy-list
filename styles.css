@@ -598,3 +598,113 @@ button.delete {
   cursor: pointer;
 }
 .deck-sort option { color: #16202e; }
+
+/* ------------------------------- deck add/remove, groups, selection */
+
+[hidden] { display: none !important; }
+.deck-add, .deck-remove {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid rgba(255,255,255,.35);
+  background: transparent;
+  color: #fff;
+  font-size: 1.15rem;
+  line-height: 1;
+  padding: 0;
+  cursor: pointer;
+}
+
+.group-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.group-row:empty { display: none; }
+.group-chip {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 7px 13px;
+  font: inherit;
+  font-size: .86rem;
+  font-weight: 650;
+  cursor: pointer;
+}
+.group-chip span { font-weight: 400; color: var(--muted); margin-left: 4px; }
+.group-chip[aria-pressed="true"] { background: var(--navy); border-color: var(--navy); color: #fff; }
+.group-chip[aria-pressed="true"] span { color: rgba(255,255,255,.8); }
+.group-view .add-bar, .group-view .commander-line { display: none; }
+.group-view main { padding-top: 28px; }
+
+.card { position: relative; }
+.card.selected { outline: 3px solid var(--accent); }
+.card .deck-name { margin: -4px 0 0; font-size: .76rem; color: var(--muted); }
+.tick {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.tick input {
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  accent-color: var(--accent);
+  cursor: pointer;
+  box-shadow: 0 0 0 3px rgba(0,0,0,.55);
+  border-radius: 4px;
+}
+.btn-archive, .btn-remove {
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  color: var(--muted);
+  font: inherit;
+  font-size: .76rem;
+  padding: 5px 4px;
+  cursor: pointer;
+}
+.btn-remove { color: var(--danger); }
+
+.select-bar {
+  position: fixed;
+  left: 0; right: 0; bottom: 0;
+  z-index: 25;
+  background: var(--navy);
+  color: #fff;
+  padding: 11px 16px calc(11px + env(safe-area-inset-bottom));
+  box-shadow: 0 -4px 18px rgba(0,0,0,.35);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px 18px;
+  align-items: center;
+  justify-content: center;
+}
+.select-sum strong { font-size: 1.2rem; }
+.select-actions { display: flex; flex-wrap: wrap; gap: 7px; }
+.select-actions button, .select-actions select {
+  background: rgba(255,255,255,.14);
+  color: #fff;
+  border: 1px solid rgba(255,255,255,.3);
+  border-radius: 8px;
+  padding: 7px 10px;
+  font: inherit;
+  font-size: .85rem;
+  max-width: 110px;
+  cursor: pointer;
+}
+.select-actions option { color: #16202e; }
+.selecting main { padding-bottom: 170px; }
+@media (prefers-color-scheme: dark) { :root { --danger: #ef8a8a; } }
+.card .body { position: relative; }
+.card .name { padding-right: 30px; min-height: 30px; }
+.tick { width: 42px; height: 42px; }
+.tick input { width: 22px; height: 22px; box-shadow: none; }
+@media (max-width: 420px) {
+  .select-actions { gap: 5px; }
+  .select-actions button, .select-actions select { padding: 7px 8px; font-size: .8rem; }
+  .select-actions select { max-width: 84px; }
+}
