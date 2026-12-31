@@ -90,6 +90,7 @@ chrome.
 | **See the card** | Tap the picture for full size, rules text and a notes field. |
 | **Who / status / group** | The dropdowns on each card. They save as you change them. |
 | **Select and group** | Tick cards in any deck. The bar at the bottom totals them and can group, archive or remove them all. Tap a group above the cards to see it across every deck. |
+| **Reorder** | With the sort menu on My order, hold a card's picture and drag it (a mouse can drag straight away). Decks and groups each keep their own order. |
 | **Archive** | Hides a card but keeps it. Choose Archived in the status filter to see or restore it. Remove deletes for good. |
 | **Totals** | Bottom right of the toolbar: how many cards are still marked Want on this deck, and what they'd cost. |
 | **Refresh prices** | ⋯ menu. Re-checks every card against Scryfall in batches. |

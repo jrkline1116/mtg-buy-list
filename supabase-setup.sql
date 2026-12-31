@@ -71,3 +71,9 @@ end $$;
 -- stay in the right colors. Without it the app guesses from the deck name
 -- and remembers corrections only on the device where you made them.
 alter table decks add column if not exists commander text;
+
+-- ----------------------------------------------------------- card order
+-- Remembers the order cards are dragged into, for everyone. One order for
+-- the deck, one for the group. Without these it is kept per device.
+alter table cards add column if not exists position double precision;
+alter table cards add column if not exists group_position double precision;

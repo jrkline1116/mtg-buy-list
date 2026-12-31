@@ -9,7 +9,7 @@
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="stylesheet" href="styles.css?v=8">
+<link rel="stylesheet" href="styles.css?v=9">
 </head>
 <body>
 
@@ -76,6 +76,7 @@
       </select>
       <select id="filter-who" aria-label="Filter by person"></select>
       <select id="sort-by" aria-label="Sort">
+        <option value="custom">My order</option>
         <option value="created">Newest first</option>
         <option value="name">Name A–Z</option>
         <option value="price-desc">Price high–low</option>
@@ -86,6 +87,7 @@
   </section>
 
   <div id="status-line" class="status-line" role="status" aria-live="polite"></div>
+  <p id="drag-hint" class="drag-hint" hidden>To reorder, hold a card's picture and drag it.</p>
   <div id="cards" class="cards"></div>
   <div id="empty" class="empty" hidden>
     <p>Nothing to show here.</p>
@@ -145,7 +147,7 @@
   </div>
 </dialog>
 
-<script src="config.js?v=8"></script>
-<script type="module" src="app.js?v=8"></script>
+<script src="config.js?v=9"></script>
+<script type="module" src="app.js?v=9"></script>
 </body>
 </html>

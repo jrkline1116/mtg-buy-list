@@ -6,13 +6,13 @@
 
 // On every release, bump this number AND the ?v= numbers here and in index.html,
 // so browsers never mix a new page with old code.
-const SHELL = 'buylist-shell-v8';
+const SHELL = 'buylist-shell-v9';
 const FILES = [
   './',
   './index.html',
-  './styles.css?v=8',
-  './app.js?v=8',
-  './config.js?v=8',
+  './styles.css?v=9',
+  './app.js?v=9',
+  './config.js?v=9',
   './manifest.json',
   './icons/icon-192.png',
   './icons/icon-512.png'

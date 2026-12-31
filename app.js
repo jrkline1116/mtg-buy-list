@@ -281,6 +281,185 @@ function renderTabs() {
   });
 }
 
+// ------------------------------------------------------ my own order
+
+/**
+ * Cards are ordered by a number: cards.position inside a deck, and
+ * cards.group_position inside a group, so the two orders are independent.
+ * If the database lacks those columns (see supabase-setup.sql) the order is
+ * kept on this device instead.
+ */
+let localOrder = {};
+try { localOrder = JSON.parse(localStorage.getItem('cardOrder') || '{}'); } catch { /* storage off */ }
+
+const orderField = () => (activeGroup ? 'group_position' : 'position');
+const orderOf = (c) => c[orderField()] ?? localOrder[`${orderField()}:${c.id}`] ?? null;
+
+/** Cards never placed by hand come first, newest first. */
+function byMyOrder(a, b) {
+  const x = orderOf(a), y = orderOf(b);
+  if (x === null && y === null) return new Date(b.created_at) - new Date(a.created_at);
+  if (x === null) return -1;
+  if (y === null) return 1;
+  return x - y;
+}
+
+/** Saves a move, given the ids on screen in their new order. */
+async function saveOrder(movedId, shownIds) {
+  const field = orderField();
+  const moved = cards.find((c) => c.id === movedId);
+  if (!moved) { render(); return; }
+  // Place it in the full list too, so cards hidden by a filter keep their spots.
+  const all = cards
+    .filter((c) => (activeGroup ? groupOf(c) === activeGroup : c.deck === activeDeck) && c.id !== movedId)
+    .sort(byMyOrder);
+  const at = shownIds.indexOf(movedId);
+  const prev = all.findIndex((c) => c.id === shownIds[at - 1]);
+  const next = all.findIndex((c) => c.id === shownIds[at + 1]);
+  const spot = prev >= 0 ? prev + 1 : Math.max(next, 0);
+  all.splice(spot, 0, moved);
+
+  // Usually only the moved card changes: give it a number between its neighbours.
+  const before = all[spot - 1], after = all[spot + 1];
+  const numbered = all.every((c) => c === moved || typeof c[field] === 'number');
+  const lo = before ? before[field] : (after ? after[field] - 2 : 0);
+  const hi = after ? after[field] : lo + 2;
+  const changes = numbered && hi - lo > 1e-6
+    ? [[moved, (lo + hi) / 2]]
+    : all.map((c, i) => [c, i + 1]);
+
+  if (!(field in moved)) {
+    changes.forEach(([c, n]) => { localOrder[`${field}:${c.id}`] = n; });
+    try { localStorage.setItem('cardOrder', JSON.stringify(localOrder)); } catch { /* storage off */ }
+    renderCards();
+    say('Order saved on this device only. To share it, run the two new lines at the end of supabase-setup.sql.');
+    return;
+  }
+  changes.forEach(([c, n]) => { c[field] = n; });
+  renderCards();
+  const results = await Promise.all(changes.map(([c, n]) =>
+    db.from('cards').update({ [field]: n }).eq('id', c.id)));
+  const failed = results.find((r) => r.error);
+  if (failed) { say(`Couldn't save the order: ${failed.error.message}`, true); await loadAll(); }
+}
+
+let drag = null;             // the drag in progress, if any
+let reloadAfterDrag = false;
+
+/** Drag by the picture: straight away with a mouse, after a short hold on touch. */
+function makeDraggable(node, art, id) {
+  art.oncontextmenu = (e) => { if (e.pointerType !== 'mouse') e.preventDefault(); };
+  art.onkeydown = (e) => {
+    const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+    if (!step || !e.shiftKey) return;
+    e.preventDefault();
+    const ids = visibleCards().map((c) => c.id);
+    const from = ids.indexOf(id), to = from + step;
+    if (to < 0 || to >= ids.length) return;
+    ids.splice(to, 0, ids.splice(from, 1)[0]);
+    saveOrder(id, ids);
+    const again = el.cards.children[to];
+    if (again) again.querySelector('.art').focus();
+  };
+  art.onpointerdown = (e) => {
+    if (drag || e.button !== 0 || !e.isPrimary) return;
+    const touch = e.pointerType !== 'mouse';
+    const start = { x: e.clientX, y: e.clientY };
+    let timer = null;
+    const stopWaiting = () => {
+      clearTimeout(timer);
+      window.removeEventListener('pointermove', waiting);
+      window.removeEventListener('pointerup', stopWaiting);
+      window.removeEventListener('pointercancel', stopWaiting);
+    };
+    const begin = () => { stopWaiting(); startDrag(node, id, start, touch); };
+    const waiting = (m) => {
+      const far = Math.hypot(m.clientX - start.x, m.clientY - start.y) > 8;
+      if (far) { if (touch) stopWaiting(); else begin(); }   // on touch, moving first means scrolling
+    };
+    window.addEventListener('pointermove', waiting);
+    window.addEventListener('pointerup', stopWaiting);
+    window.addEventListener('pointercancel', stopWaiting);
+    if (touch) timer = setTimeout(begin, 350);
+  };
+}
+
+function startDrag(node, id, at, touch) {
+  if (!node.isConnected) return;            // the list redrew while waiting
+  const nodes = [...el.cards.children];
+  const box = node.getBoundingClientRect();
+  const ghost = node.cloneNode(true);
+  ghost.className = 'card drag-ghost';
+  ghost.style.width = `${box.width}px`;
+  document.body.appendChild(ghost);
+  node.classList.add('drag-source');
+  document.body.classList.add('dragging');
+  if (touch && navigator.vibrate) navigator.vibrate(15);
+
+  // Cards shift using CSS order; the page itself is redrawn only on drop.
+  drag = { x: at.x, y: at.y };
+  const order = nodes.slice();
+  const from = order.indexOf(node);
+  const paint = () => {
+    ghost.style.transform = `translate(${drag.x - (at.x - box.left)}px, ${drag.y - (at.y - box.top)}px) scale(1.03)`;
+    const over = nodes.find((n) => {
+      if (n === node) return false;
+      const r = n.getBoundingClientRect();
+      return drag.x >= r.left && drag.x <= r.right && drag.y >= r.top && drag.y <= r.bottom;
+    });
+    if (over) {
+      const to = order.indexOf(over);
+      order.splice(order.indexOf(node), 1);
+      order.splice(to, 0, node);
+      order.forEach((n, i) => { n.style.order = i; });
+    }
+  };
+  let frame = 0;
+  const loop = () => {                      // scroll when held near an edge
+    const top = document.querySelector('.topbar').offsetHeight + 50;
+    const bottom = window.innerHeight - 90;
+    const speed = drag.y < top ? (drag.y - top) / 6 : drag.y > bottom ? (drag.y - bottom) / 6 : 0;
+    if (speed) { window.scrollBy(0, Math.max(-16, Math.min(16, speed))); paint(); }
+    frame = requestAnimationFrame(loop);
+  };
+  const move = (e) => { if (e.isPrimary) { drag.x = e.clientX; drag.y = e.clientY; paint(); } };
+  const noScroll = (e) => e.preventDefault();
+  const eatClick = (e) => { e.stopPropagation(); e.preventDefault(); };
+  const finish = (save) => {
+    cancelAnimationFrame(frame);
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', drop);
+    window.removeEventListener('pointercancel', cancel);
+    window.removeEventListener('keydown', esc);
+    window.removeEventListener('touchmove', noScroll);
+    setTimeout(() => window.removeEventListener('click', eatClick, true), 50);
+    ghost.remove();
+    document.body.classList.remove('dragging');
+    drag = null;
+    const ids = order.map((n) => n.dataset.id);
+    if (save && order.indexOf(node) !== from) saveOrder(id, ids);
+    else renderCards();
+    if (reloadAfterDrag) { reloadAfterDrag = false; liveReload(); }
+  };
+  const drop = () => finish(true);
+  const cancel = () => finish(false);
+  const esc = (e) => { if (e.key === 'Escape') finish(false); };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', drop);
+  window.addEventListener('pointercancel', cancel);
+  window.addEventListener('keydown', esc);
+  window.addEventListener('touchmove', noScroll, { passive: false });
+  window.addEventListener('click', eatClick, true);
+  paint();
+  frame = requestAnimationFrame(loop);
+}
+
+/** Someone changed something: reload once things settle, never mid-drag. */
+const liveReload = debounce(() => {
+  if (drag) { reloadAfterDrag = true; return; }
+  loadAll().catch((err) => say(err.message || String(err), true));
+}, 300);
+
 function visibleCards() {
   let list = cards.filter((c) => (activeGroup ? groupOf(c) === activeGroup : c.deck === activeDeck));
 
@@ -293,6 +472,7 @@ function visibleCards() {
   const sort = el.sortBy.value;
   list.sort((a, b) => {
     switch (sort) {
+      case 'custom': return byMyOrder(a, b);
       case 'name': return a.name.localeCompare(b.name);
       case 'price-desc': return (b.price || 0) - (a.price || 0);
       case 'price-asc': return (a.price || 0) - (b.price || 0);
@@ -320,6 +500,7 @@ function renderCards() {
   el.totals.innerHTML =
     `${open.length} still to buy · <strong>${money(sumPrice(open))}</strong>`;
 
+  document.getElementById('drag-hint').hidden = el.sortBy.value !== 'custom' || list.length < 2;
   document.body.classList.toggle('group-view', !!activeGroup);
   renderGroups();
   renderSelection();
@@ -376,6 +557,7 @@ function renderSelection() {
 function cardNode(c) {
   const node = document.createElement('article');
   node.className = 'card' + (selected.has(c.id) ? ' selected' : '');
+  node.dataset.id = c.id;
 
   const tick = document.createElement('label');
   tick.className = 'tick';
@@ -391,9 +573,10 @@ function cardNode(c) {
   art.type = 'button';
   art.title = 'View card';
   art.innerHTML = c.image_small
-    ? `<img loading="lazy" alt="${escapeHtml(c.name)}" src="${escapeHtml(c.image_small)}">`
+    ? `<img loading="lazy" draggable="false" alt="${escapeHtml(c.name)}" src="${escapeHtml(c.image_small)}">`
     : '';
   art.onclick = () => openDetail(c);
+  if (el.sortBy.value === 'custom') makeDraggable(node, art, c.id);
 
   const body = document.createElement('div');
   body.className = 'body';
@@ -1095,7 +1278,13 @@ function wire() {
     if (v) addCard(v);
   };
 
-  [el.filterStatus, el.filterWho, el.sortBy].forEach((s) => (s.onchange = renderCards));
+  [el.filterStatus, el.filterWho].forEach((s) => (s.onchange = renderCards));
+  try { el.sortBy.value = localStorage.getItem('cardSort') || 'custom'; } catch { /* storage off */ }
+  if (!el.sortBy.value) el.sortBy.value = 'custom';
+  el.sortBy.onchange = () => {
+    try { localStorage.setItem('cardSort', el.sortBy.value); } catch { /* storage off */ }
+    renderCards();
+  };
 
   el.menuBtn.onclick = () => el.menu.showModal();
   el.menu.querySelector('.close-menu').onclick = () => el.menu.close();
@@ -1120,8 +1309,8 @@ function wire() {
 
 function subscribeLive() {
   db.channel('buylist')
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'cards' }, loadAll)
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'decks' }, loadAll)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'cards' }, liveReload)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'decks' }, liveReload)
     .subscribe();
 }
 

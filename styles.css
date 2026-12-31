@@ -708,3 +708,19 @@ button.delete {
   .select-actions button, .select-actions select { padding: 7px 8px; font-size: .8rem; }
   .select-actions select { max-width: 84px; }
 }
+
+/* -------------------------------------------------- drag to reorder */
+
+.drag-hint { margin: 0 0 10px; font-size: .8rem; color: var(--muted); }
+.card .art { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.drag-source { opacity: .3; }
+.drag-ghost {
+  position: fixed;
+  top: 0; left: 0;
+  z-index: 40;
+  margin: 0;
+  pointer-events: none;
+  transform-origin: center;
+  box-shadow: 0 14px 40px rgba(0,0,0,.5);
+}
+.dragging, .dragging * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
